@@ -1742,6 +1742,18 @@ func (b *Bot) dailySummarySender(ctx context.Context) {
 	}
 }
 
+// watchDogQuiet: no signals are expected at the weekend, in the New York 17:00-18:00 break, or for 30 minutes after it.
+func watchDogQuiet(now time.Time) bool {
+	now = now.UTC()
+	if now.Weekday() == time.Saturday ||
+		(now.Weekday() == time.Sunday && now.Hour() < 22) ||
+		(now.Weekday() == time.Friday && now.Hour() >= 21) {
+		return true
+	}
+	ny := now.In(config.NewYorkLoc)
+	return ny.Hour() == 17 || (ny.Hour() == 18 && ny.Minute() < 30)
+}
+
 func (b *Bot) botWatchDog(ctx context.Context) {
 	ticker := time.NewTicker(10 * time.Minute)
 	defer ticker.Stop()
@@ -1753,9 +1765,7 @@ func (b *Bot) botWatchDog(ctx context.Context) {
 
 		case <-ticker.C:
 			now := time.Now().UTC()
-			if now.Weekday() == time.Saturday ||
-				(now.Weekday() == time.Sunday && now.Hour() < 22) ||
-				(now.Weekday() == time.Friday && now.Hour() >= 21) {
+			if watchDogQuiet(now) {
 				continue
 			}
 
