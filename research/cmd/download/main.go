@@ -19,6 +19,14 @@ var periodCodes = map[string]uint32{"M1": api.PeriodM1, "M5": api.PeriodM5, "M15
 var timeframes = []string{"D1", "H4", "H1", "M30", "M15", "M5", "M1"}
 
 func main() {
+	if len(os.Args) > 2 && os.Args[1] == "specs" && os.Args[2] == "daily" {
+		os.MkdirAll("research/data/logs", 0o755)
+		if err := dailySpecs("research/data", os.Args[3:], 20*time.Second); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	if len(os.Args) > 1 && os.Args[1] == "specs" {
 		if err := printSpecs(map[string]int64{"XAUUSD": 41, oilSymbol: 10054}, 45*time.Second); err != nil {
 			fmt.Fprintln(os.Stderr, err)

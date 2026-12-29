@@ -27,6 +27,14 @@ type job struct {
 	id     int64
 	from   time.Time
 	label  string
+	tfs    []string // nil = every timeframe
+}
+
+func (j job) timeframes() []string {
+	if j.tfs != nil {
+		return j.tfs
+	}
+	return timeframes
 }
 
 type progress struct {
@@ -57,11 +65,11 @@ func (p *progress) draw(first bool) {
 }
 
 func downloadGold6y(root string, p *progress) error {
-	return downloadSymbol(root, job{"gold_6y", "XAUUSD", 41, day("2021-01-01"), "copy2"}, p)
+	return downloadSymbol(root, job{"gold_6y", "XAUUSD", 41, day("2021-01-01"), "copy2", nil}, p)
 }
 
 func downloadGold10y(root string, p *progress) error {
-	return downloadSymbol(root, job{"gold_10y", "XAUUSD", 41, day("2016-01-01"), ""}, p)
+	return downloadSymbol(root, job{"gold_10y", "XAUUSD", 41, day("2016-01-01"), "", nil}, p)
 }
 
 func downloadOil10y(root string, p *progress) error {
@@ -70,7 +78,7 @@ func downloadOil10y(root string, p *progress) error {
 	if err != nil {
 		return err
 	}
-	return downloadSymbol(root, job{"oil_10y", oilSymbol, id, day("2016-01-01"), ""}, p)
+	return downloadSymbol(root, job{"oil_10y", oilSymbol, id, day("2016-01-01"), "", nil}, p)
 }
 
 // byName downloads 10 years of a symbol looked up by its broker name.
@@ -81,7 +89,7 @@ func byName(key, name string) func(string, *progress) error {
 		if err != nil {
 			return err
 		}
-		return downloadSymbol(root, job{key, name, id, day("2016-01-01"), ""}, p)
+		return downloadSymbol(root, job{key, name, id, day("2016-01-01"), "", nil}, p)
 	}
 }
 
@@ -89,7 +97,12 @@ func downloadAll(root string, only []string) error {
 	funcs := map[string]func(string, *progress) error{"gold_6y": downloadGold6y, "gold_10y": downloadGold10y, "oil_10y": downloadOil10y,
 		"eurusd_10y": byName("eurusd_10y", "EURUSD"), "xagusd_10y": byName("xagusd_10y", "XAGUSD")}
 	order := []string{"gold_6y", "gold_10y", "oil_10y"}
-	if len(only) > 0 {
+	if len(only) > 0 && only[0] == "daily" {
+		var err error
+		if order, err = dailyJobs(root, only[1:], funcs); err != nil {
+			return err
+		}
+	} else if len(only) > 0 {
 		order = only
 	}
 	for _, k := range order {
@@ -101,11 +114,15 @@ func downloadAll(root string, only []string) error {
 	errs := map[string]error{}
 	var wg sync.WaitGroup
 	var emu sync.Mutex
+	slots := make(chan struct{}, 4)
 	for _, k := range p.order {
-		p.set(k, "starting")
+		p.set(k, "waiting")
 		wg.Add(1)
 		go func(k string) {
 			defer wg.Done()
+			slots <- struct{}{}
+			defer func() { <-slots }()
+			p.set(k, "starting")
 			err := funcs[k](root, p)
 			if err != nil {
 				p.set(k, "FAILED: %v", err)
@@ -166,7 +183,7 @@ func downloadSymbol(root string, j job, p *progress) error {
 	c.SetSymbolID(j.id)
 
 	now := time.Now()
-	for _, tf := range timeframes {
+	for _, tf := range j.timeframes() {
 		bars := map[int64]api.Trendbar{}
 		to := now.UnixMilli()
 		for {
@@ -252,7 +269,7 @@ type fileInfo struct {
 
 func writeManifest(dir string, j job) error {
 	files := map[string]fileInfo{}
-	for _, tf := range timeframes {
+	for _, tf := range j.timeframes() {
 		info, err := describe(filepath.Join(dir, tf+".csv"))
 		if err != nil {
 			return err
